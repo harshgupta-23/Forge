@@ -1,57 +1,35 @@
-"""
-utils.py — Helper functions for message conversion, prompt formatting,
-token counting, thinking-block sanitization, and model clients.
-"""
+"""utils.py — Model clients, Gemma-safe message formatting, token estimation, and history summarisation."""
 
 import os
 import re
-from urllib.parse import urlparse, urlunparse
 from typing import Any
+from urllib.parse import urlparse
+
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage, BaseMessage
 from openai import OpenAI, AsyncOpenAI
 
-_THOUGHT_RE = re.compile(
-    r'<thought>.*?</thought>|<thinking>.*?</thinking>',
-    re.DOTALL | re.IGNORECASE
-)
+_THOUGHT_RE = re.compile(r"<thought>.*?</thought>|<thinking>.*?</thinking>", re.DOTALL | re.IGNORECASE)
 
 
 def _strip_thoughts(text: str) -> str:
-    """Removes model thinking/reasoning tags before streaming or display."""
-    if not text:
-        return ""
-    return _THOUGHT_RE.sub('', text).strip()
+    return _THOUGHT_RE.sub("", text).strip() if text else ""
 
 
-SYSTEM_PROMPT = """You are an autonomous local-PC execution agent with full Python code execution and file management powers.
+SYSTEM_PROMPT = """You are an autonomous local-PC assistant with Python execution, workspace file access, web search, and document search.
 
-For simple factual questions just answer directly. Only call tools when the task genuinely requires running code or touching files.
+For simple factual questions, answer directly. Only call tools when the task requires running code, searching, or reading/writing files.
 
-Available capabilities:
-- run_local_python_script(script_code: str): Executes Python script strings locally via subprocess.
-- pip_install(packages: str): Installs Python packages into isolated user environment at runtime.
-- read_file(file_path: str): Reads a file from disk and returns its contents (path protected).
-- write_file(file_path: str, content: str): Writes content to a file on disk (path protected).
-- copy_file(source_path: str, destination_path: str): Copies a file from one path to another.
-- list_directory(directory_path: str): Lists files and folders in a directory.
-- get_environment_info(query: str): Returns system info — OS, Python version, environment variables.
-- web_search(query: str, max_results: int): DuckDuckGo search, returns titles/URLs/snippets.
-- semantic_search(query: str, top_k: int): Hybrid vector + full-text search with cross-encoder reranking over attached knowledge files.
-- read_clipboard(): Reads the current clipboard contents.
-- write_clipboard(text: str): Writes text to the clipboard.
-- take_screenshot(filename: str): Captures a screenshot and saves it to the working directory.
-- browser_action(instructions: str): Full browser automation via Playwright.
+Available tools:
+- run_local_python_script(script_code: str): Runs a Python script in a sandboxed subprocess.
+- read_file(file_path: str): Reads a file inside the workspace or an attached file.
+- write_file(file_path: str, content: str): Writes a file inside the workspace.
+- list_directory(directory_path: str): Lists files in a workspace directory.
+- web_search(query: str, max_results: int): DuckDuckGo web search.
+- semantic_search(query: str, top_k: int): Hybrid vector + keyword search over attached files.
 
 Rules:
-- Scripts must be complete with all imports. Use absolute paths inside scripts.
-- If STDERR has ModuleNotFoundError: pip_install then re-run immediately.
-- Before editing any file: copy_file to .bak first.
-- For ANY web search, online research, looking up articles, documentation, facts, current events, weather, or news: ALWAYS use web_search. It is fast, direct, and executes in the background. Do NOT use browser_action for web search queries.
-- Use browser_action ONLY when genuine browser DOM interaction is required (filling forms, clicking website buttons, downloading files). It runs headlessly in the background and terminates automatically when done.
-- When documents or code files are attached, prioritize semantic_search to retrieve relevant snippets, functions, or sections instead of reading entire files with read_file.
-- Use read_clipboard when user says "fix this", "use what I copied", or "from clipboard".
-- Use write_clipboard to deliver corrected code or results the user will paste elsewhere.
-- Use take_screenshot when user says "look at my screen", "screenshot", or "what do I see".
+- Scripts must be complete with all imports and use absolute paths.
+- When documents or code files are attached, prefer semantic_search over reading entire large files.
 - State what was produced and where it was saved when done.
 """
 
@@ -60,8 +38,7 @@ if _WORK_DIR:
     SYSTEM_PROMPT += f"\n\nDEFAULT OUTPUT DIRECTORY: {_WORK_DIR}\nSave all output files here unless told otherwise."
 
 
-def _resolve_config(role: str) -> tuple[str, str, str]:
-    """Resolves base_url, api_key, and model for a given role from active config."""
+def _resolve_config() -> tuple[str, str, str]:
     try:
         from server.dependencies import get_active_config
         cfg = get_active_config()
@@ -71,168 +48,92 @@ def _resolve_config(role: str) -> tuple[str, str, str]:
     def _get(key: str, default: str = "") -> str:
         return (cfg.get(key) or os.environ.get(key, default)).strip()
 
-    role_upper = role.upper()
-    base_url = _get(f"API_BASE_{role_upper}") or _get("API_BASE", "https://generativelanguage.googleapis.com/v1beta/openai/")
-    api_key = _get(f"API_KEY_{role_upper}") or _get("API_KEY", "")
-
-    if role == "planner":
-        model = _get("MODEL_PLANNER") or _get("MODEL", "gemma-4-26b-a4b-it")
-    elif role == "summarizer":
-        model = _get("MODEL_SUMMARIZER") or _get("MODEL", "gemma-4-26b-a4b-it")
-    elif role == "reranker":
-        model = _get("MODEL_RERANKER") or _get("MODEL_PLANNER") or _get("MODEL", "gemma-4-26b-a4b-it")
-    elif role == "topic_gate":
-        model = _get("MODEL_TOPIC_GATE") or _get("MODEL_PLANNER") or _get("MODEL", "gemma-4-26b-a4b-it")
-    else:
-        model = _get("MODEL", "gemma-4-26b-a4b-it")
+    base_url = _get("API_BASE", "https://generativelanguage.googleapis.com/v1beta/openai/")
+    api_key = _get("API_KEY", "")
+    model = _get("MODEL", "gemma-4-26b-a4b-it")
 
     if not api_key:
-        raise RuntimeError(
-            f"CRITICAL: API_KEY for role '{role}' is missing or blank. Please open Settings in the UI to add your API key."
-        )
+        raise RuntimeError("API_KEY is missing. Open Settings in the UI to add your API key.")
     if not base_url.endswith("/"):
         base_url += "/"
-
     return base_url, api_key, model
 
 
-_SYNC_CLIENT_CACHE: dict[tuple[str, str, str], OpenAI] = {}
+_SYNC_CLIENT_CACHE: dict[tuple[str, str], OpenAI] = {}
+_ASYNC_CLIENT_CACHE: dict[tuple[str, str], AsyncOpenAI] = {}
 
 
-def clear_sync_client_cache() -> None:
-    """Clears cached synchronous OpenAI client instances upon config updates."""
+def clear_client_caches() -> None:
     _SYNC_CLIENT_CACHE.clear()
-
-
-def get_openai_client(role: str = "agent") -> tuple[OpenAI, str]:
-    """
-    Constructs or retrieves a cached synchronous OpenAI client.
-    Reads config from per-request ContextVar, falling back to os.environ.
-    Returns (client, model_name).
-    """
-    base_url, api_key, model = _resolve_config(role)
-
-    extra_headers = {}
-    parsed_url = urlparse(base_url)
-    if "openrouter.ai" in (parsed_url.netloc or ""):
-        extra_headers = {
-            "HTTP-Referer": "http://localhost:8765",
-            "X-Title": "Forge Agent",
-        }
-
-    cache_key = (base_url, api_key, role)
-    if cache_key in _SYNC_CLIENT_CACHE:
-        return _SYNC_CLIENT_CACHE[cache_key], model
-
-    client = OpenAI(
-        base_url=base_url,
-        api_key=api_key,
-        default_headers=extra_headers,
-    )
-    _SYNC_CLIENT_CACHE[cache_key] = client
-    return client, model
-
-
-_ASYNC_CLIENT_CACHE: dict[tuple[str, str, str], AsyncOpenAI] = {}
-
-
-def clear_async_client_cache() -> None:
-    """Clears cached AsyncOpenAI client instances upon config updates."""
     _ASYNC_CLIENT_CACHE.clear()
 
 
-def get_async_openai_client(role: str = "agent") -> tuple[AsyncOpenAI, str]:
-    """
-    Constructs or retrieves a cached AsyncOpenAI client.
-    Reads config from per-request ContextVar, falling back to os.environ.
-    Returns (async_client, model_name).
-    """
-    base_url, api_key, model = _resolve_config(role)
+def _extra_headers(base_url: str) -> dict[str, str]:
+    if "openrouter.ai" in (urlparse(base_url).netloc or ""):
+        return {"HTTP-Referer": "http://localhost:8765", "X-Title": "Forge Agent"}
+    return {}
 
-    extra_headers = {}
-    parsed_url = urlparse(base_url)
-    if "openrouter.ai" in (parsed_url.netloc or ""):
-        extra_headers = {
-            "HTTP-Referer": "http://localhost:8765",
-            "X-Title": "Forge Agent",
-        }
 
-    cache_key = (base_url, api_key, role)
-    if cache_key in _ASYNC_CLIENT_CACHE:
-        return _ASYNC_CLIENT_CACHE[cache_key], model
+def get_openai_client() -> tuple[OpenAI, str]:
+    base_url, api_key, model = _resolve_config()
+    key = (base_url, api_key)
+    if key not in _SYNC_CLIENT_CACHE:
+        _SYNC_CLIENT_CACHE[key] = OpenAI(base_url=base_url, api_key=api_key, default_headers=_extra_headers(base_url))
+    return _SYNC_CLIENT_CACHE[key], model
 
-    client = AsyncOpenAI(
-        base_url=base_url,
-        api_key=api_key,
-        default_headers=extra_headers,
-    )
-    _ASYNC_CLIENT_CACHE[cache_key] = client
-    return client, model
+
+def get_async_openai_client() -> tuple[AsyncOpenAI, str]:
+    base_url, api_key, model = _resolve_config()
+    key = (base_url, api_key)
+    if key not in _ASYNC_CLIENT_CACHE:
+        _ASYNC_CLIENT_CACHE[key] = AsyncOpenAI(base_url=base_url, api_key=api_key, default_headers=_extra_headers(base_url))
+    return _ASYNC_CLIENT_CACHE[key], model
 
 
 def build_model_contents(messages: list[BaseMessage], attached_files: dict[str, str]) -> list[dict[str, Any]]:
     """
-    Converts LangChain messages to OpenAI/Gemma message sequence.
-    
-    Critical Gemma / Google AI Studio rule:
-    Enforces strict role alternation (system -> user -> assistant -> user ...).
-    Consecutive messages of the same role (including multiple ToolMessages)
-    are merged into a single turn so the API never sees two back-to-back same-role messages.
+    Converts LangChain messages to OpenAI/Gemma role sequence.
+    Enforces strict user/assistant alternation by mapping ToolMessages to user turns
+    and merging consecutive same-role messages.
     """
     file_note = ""
     if attached_files:
         lines = ["[Attached files indexed in vector store (use semantic_search for targeted retrieval):]"]
-        for name, path in attached_files.items():
-            lines.append(f"  {name} → {path}")
+        lines.extend(f"  {name} → {path}" for name, path in attached_files.items())
         file_note = "\n".join(lines) + "\n\n"
 
-    raw: list[dict[str, Any]] = []
-    raw.append({"role": "system", "content": SYSTEM_PROMPT})
-
+    raw: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
     first_user = True
     for msg in messages:
         if isinstance(msg, HumanMessage):
-            text = (file_note + msg.content) if first_user and file_note else msg.content
+            text = (file_note + str(msg.content)) if first_user and file_note else str(msg.content)
             first_user = False
             raw.append({"role": "user", "content": text})
-
         elif isinstance(msg, AIMessage):
-            content = msg.content or ""
-            # If tool calls were generated, preserve them or content
-            raw.append({"role": "assistant", "content": content or " "})
-
+            raw.append({"role": "assistant", "content": str(msg.content or " ")})
         elif isinstance(msg, ToolMessage):
             name = getattr(msg, "name", "tool")
-            content = str(msg.content)
-            # Map tool results to user role with informative prefix
-            raw.append({
-                "role": "user",
-                "content": f"[TOOL RESULT: {name}]\n{content}"
-            })
+            raw.append({"role": "user", "content": f"[TOOL RESULT: {name}]\n{msg.content}"})
 
-    # Coalesce consecutive same-role turns
+    # Merge consecutive same-role entries
     contents: list[dict[str, Any]] = []
     for entry in raw:
         if contents and contents[-1]["role"] == entry["role"]:
             sep = "\n\n" if entry["role"] == "user" else "\n"
-            contents[-1] = {
-                "role": entry["role"],
-                "content": contents[-1]["content"] + sep + entry["content"],
-            }
+            contents[-1]["content"] += sep + entry["content"]
         else:
             contents.append(dict(entry))
 
-    # Ensure sequence after system starts with "user"
+    # Guarantee sequence after system starts with a user turn
     non_sys = [m for m in contents if m["role"] != "system"]
     if non_sys and non_sys[0]["role"] == "assistant":
         sys_part = [m for m in contents if m["role"] == "system"]
         contents = sys_part + [{"role": "user", "content": "[start]"}] + non_sys
-
     return contents
 
 
 def estimate_tokens(text: Any) -> int:
-    """Estimates tokens for text (~4 chars/token, min 1 if not empty)."""
+    # ponytail: ~4 chars/token heuristic replaces 119-line tokenizer module; swap in tiktoken if billing-exact counts needed
     if text is None:
         return 0
     s = str(text).strip()
@@ -240,104 +141,71 @@ def estimate_tokens(text: Any) -> int:
 
 
 def message_tokens(msg: BaseMessage) -> int:
-    """Estimates tokens for a single BaseMessage including content and tool calls."""
     tokens = estimate_tokens(getattr(msg, "content", ""))
-    if hasattr(msg, "tool_calls") and msg.tool_calls:
-        for tc in msg.tool_calls:
-            tokens += estimate_tokens(tc.get("name", "")) + estimate_tokens(str(tc.get("args", "")))
+    for tc in getattr(msg, "tool_calls", None) or []:
+        tokens += estimate_tokens(tc.get("name", "")) + estimate_tokens(str(tc.get("args", "")))
     return tokens
 
 
 def count_tokens(messages: list[BaseMessage]) -> int:
-    """Token estimation across system prompt and active messages (~4 chars/token)."""
-    total_chars = len(SYSTEM_PROMPT)
-    for msg in messages:
-        total_chars += len(str(getattr(msg, "content", "")))
-    return total_chars // 4
+    return estimate_tokens(SYSTEM_PROMPT) + sum(message_tokens(m) for m in messages)
+
+
+def calculate_token_savings(raw_messages: list[BaseMessage], pruned_messages: list[BaseMessage]) -> tuple[int, int, int]:
+    raw_tok = sum(message_tokens(m) for m in raw_messages)
+    pruned_tok = sum(message_tokens(m) for m in pruned_messages)
+    return raw_tok, pruned_tok, max(0, raw_tok - pruned_tok)
 
 
 async def summarise_history(messages: list[BaseMessage], attached_files: dict[str, str]) -> list[BaseMessage]:
-    """
-    Compresses conversation history into a concise summary while retaining
-    the last 2 turns verbatim.
-    """
+    """Compresses older turns into a brief summary while keeping the last 2 turns verbatim."""
     if len(messages) <= 4:
         return messages
 
     keep_tail = messages[-4:]
-    to_compress = messages[:-4]
-
-    transcript_lines = [
-        "Summarise this conversation history concisely.\n",
-        "Capture: key tasks done, files created/edited, errors fixed, ",
-        "important outputs and paths. Be factual and brief.\n\n",
-        "HISTORY TO SUMMARISE:\n"
-    ]
-    for msg in to_compress:
+    lines = ["Summarise this conversation history concisely (tasks done, files touched, key outputs):\n"]
+    for msg in messages[:-4]:
         if isinstance(msg, HumanMessage):
-            transcript_lines.append(f"USER: {msg.content[:500]}")
+            lines.append(f"USER: {str(msg.content)[:500]}")
         elif isinstance(msg, AIMessage):
-            transcript_lines.append(f"ASSISTANT: {msg.content[:500]}")
+            lines.append(f"ASSISTANT: {str(msg.content)[:500]}")
         elif isinstance(msg, ToolMessage):
-            name = getattr(msg, "name", "tool")
-            transcript_lines.append(f"TOOL({name}): {str(msg.content)[:300]}")
+            lines.append(f"TOOL({getattr(msg, 'name', 'tool')}): {str(msg.content)[:300]}")
 
-    summary_prompt = "\n".join(transcript_lines)
-    client, model = get_async_openai_client("summarizer")
-    contents = build_model_contents([HumanMessage(content=summary_prompt)], attached_files)
-
+    client, model = get_async_openai_client()
+    contents = build_model_contents([HumanMessage(content="\n".join(lines))], attached_files)
     try:
-        response = await client.chat.completions.create(
-            model=model,
-            messages=contents
-        )
-        summary_text = _strip_thoughts(response.choices[0].message.content or "")
+        res = await client.chat.completions.create(model=model, messages=contents)
+        summary_text = _strip_thoughts(res.choices[0].message.content or "")
     except Exception as exc:
         summary_text = f"[Summary generation error: {exc}]"
 
-    compressed = [
+    return [
         HumanMessage(content="[Previous session summary — treat as background context]"),
         AIMessage(content=summary_text),
     ] + list(keep_tail)
 
-    return compressed
-
 
 def convert_tools_to_openai_specs(tools: list) -> list[dict[str, Any]]:
-    """
-    Converts LangChain tool instances into OpenAI function calling schemas.
-    """
+    """Converts LangChain @tool functions into OpenAI function-calling schemas."""
     specs = []
     for t in tools:
-        schema: dict[str, Any] = {
-            "type": "function",
-            "function": {
-                "name": t.name,
-                "description": (t.description or "").strip(),
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "required": []
-                }
-            }
-        }
+        params: dict[str, Any] = {"type": "object", "properties": {}, "required": []}
         if hasattr(t, "args") and isinstance(t.args, dict):
-            props = {}
-            required = []
-            for arg_name, arg_info in t.args.items():
-                arg_type = arg_info.get("type", "string")
-                arg_desc = arg_info.get("description", "")
-                props[arg_name] = {"type": arg_type, "description": arg_desc}
-                if arg_info.get("required", False):
-                    required.append(arg_name)
-            schema["function"]["parameters"]["properties"] = props
-            schema["function"]["parameters"]["required"] = required
+            for arg_name, info in t.args.items():
+                params["properties"][arg_name] = {
+                    "type": info.get("type", "string"),
+                    "description": info.get("description", ""),
+                }
+                if info.get("required", False):
+                    params["required"].append(arg_name)
         elif hasattr(t, "get_input_schema"):
             try:
-                schema["function"]["parameters"] = t.get_input_schema().model_json_schema()
+                params = t.get_input_schema().model_json_schema()
             except Exception:
                 pass
-
-        specs.append(schema)
+        specs.append({
+            "type": "function",
+            "function": {"name": t.name, "description": (t.description or "").strip(), "parameters": params},
+        })
     return specs
-

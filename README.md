@@ -1,4 +1,4 @@
-# Forge — Autonomous AI Agent Platform with Stateful Branching
+# Forge — Local-First AI Agent with Stateful Conversation Branching
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#)
@@ -6,7 +6,7 @@
 [![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-blue?logo=python)](https://github.com/langchain-ai/langgraph)
 [![Tauri v2](https://img.shields.io/badge/Desktop-Tauri_v2-FFC131?logo=tauri)](https://tauri.app)
 
-> **Forge** is a local-first autonomous agent platform designed for complex, non-linear reasoning. Instead of rigid chat threads, Forge provides an interactive visual canvas that lets you explore parallel problem-solving paths, branch from any point in time, and execute multi-step automations with enterprise-grade guardrails.
+> **Forge** is a local-first desktop AI agent designed for non-linear reasoning. Instead of linear chat threads, Forge renders your conversation as an interactive decision tree so you can branch from any previous turn, undo dead-end paths, search attached files locally, and execute code inside sandboxed guardrails.
 
 ![Forge UI](docs/screenshot.png)
 
@@ -15,68 +15,55 @@
 ## 🌟 Key Features
 
 ### 🌿 Visual Decision Tree & Conversation Branching
-- **Non-Linear Reasoning:** Explore divergent lines of thought on an infinite zoomable canvas without losing context.
-- **Time-Travel Rollback:** Step back to any prior reasoning turn or restart fresh branches from the conversation genesis (`node_root`).
-- **Automatic Drift Detection:** Forge detects topic shifts in real time and prompts you to branch cleanly before context degrades.
+- **Non-Linear Reasoning:** Explore parallel approaches on a pan/zoom SVG canvas without losing earlier context.
+- **Time-Travel Rollback:** Jump back to any prior turn—or the session root (`node_root`)—to fork a clean branch or undo an entire side branch.
+- **Session Persistence:** All sessions, branches, and custom node labels are persisted locally in SQLite and survive app restarts.
 
-### ⚡ Context-Optimized Reasoning Engine
-- **Self-Cleaning Context:** Automatically compacts failed tool attempts and verbose logs into single-line tombstones once tasks succeed, cutting token usage.
-- **Hierarchical Summarization:** Progressively compresses long execution histories into compact contextual memory blocks for complex, multi-hour workflows.
-- **Zero-Loss Persistence:** Seamlessly resume sessions across application restarts with zero state corruption.
+### ⚡ Context-Optimized Agent Loop
+- **Self-Cleaning Context:** Automatically tombstones resolved tool errors and truncates bulky historical outputs before LLM calls while keeping your root goal and recent turns verbatim.
+- **On-Demand Summarisation:** Compress long branches into a concise summary with one click.
+- **Two-Strike Loop Breaker:** Detects repeated identical failing tool calls, injects recovery guidance on Strike 1, and halts on Strike 2.
 
-### 🔍 Precision Hybrid Knowledge Retrieval (RAG)
-- **Unified Hybrid Search:** Combines semantic vector similarity with exact code and keyword matching to eliminate retrieval blind spots.
-- **Two-Tier Reranking:** Surfaces the most relevant excerpts instantly to ensure accurate, grounded outputs without heavy runtime latency or multi-gigabyte models.
+### 🔍 Local Hybrid Knowledge Retrieval (RAG)
+- **Zero-Server Hybrid Search:** Attached files are automatically chunked and indexed into local SQLite, combining vector cosine similarity with keyword matching via Reciprocal Rank Fusion (RRF).
 
-### 🛡️ Sandboxed Execution & Enterprise Guardrails
-- **OS-Level Sandboxing:** Safe execution of Python scripts and browser automations isolated from host system credentials and sensitive directories.
-- **Infinite Loop Protection:** Automated reflection guards detect repeated execution failures and divert the agent toward recovery strategies.
-- **Sensitive Data Redaction (DLP):** Outbound inspection automatically masks API keys, tokens, and database credentials before they reach the model or logs.
+### 🛡️ Sandboxed Execution & Security Guardrails
+- **Workspace Path Jail:** File tools are confined to your configured workspace directory; `.ssh`, `.aws`, `.env`, and `config.json` are unconditionally blocked, while user-attached files receive file-scoped read authorization.
+- **Subprocess & Sandbox Isolation:** Python scripts undergo AST static inspection (`eval`/`exec`/`ctypes`/`pty`/`winreg` blocked), run with scrubbed environment variables (no leaked API keys), and use Linux Bubblewrap (`bwrap`) when available.
+- **Outbound DLP Redaction:** API keys, private keys, and database credentials are masked before reaching the model or UI, and tool outputs are wrapped in `<tool_output>` delimiters.
 
 ---
 
-## 🛠️ Built-in Capabilities
+## 🛠️ Built-in Tools
 
-| Capability | What It Does |
+| Tool | What It Does |
 |---|---|
-| **Web & App Automation** | Headless browser execution to navigate pages, extract live data, and take screenshots |
-| **Secure Code Execution** | Isolated Python runtime for data processing, math, and custom automation scripts |
-| **Document Search** | Hybrid semantic and keyword search across local project files and notes |
-| **Workspace File I/O** | Safe, sandboxed file operations confined strictly to your active project workspace |
-| **Dynamic Extensions** | Add custom tools instantly by dropping a decorated Python function into your tools directory |
+| `run_local_python_script` | Runs Python code inside an AST-checked, env-scrubbed, Bubblewrap-sandboxed subprocess |
+| `semantic_search` | Local hybrid vector + keyword RRF search over attached documents |
+| `web_search` | Live internet search via DuckDuckGo |
+| `read_file` / `write_file` / `list_directory` | Workspace-jailed file operations |
+| **Custom `@tool` Extensions** | Drop any Python file with a LangChain `@tool` function into `~/.forge/tools/` |
 
 ---
 
 ## 🚀 Quickstart
 
 ### Prebuilt Desktop Apps (Zero Setup)
-Download the standalone installer for your platform from [Releases](https://github.com/harshgupta-23/Forge/releases) — no Python or Node.js toolchain required:
+Download the standalone installer from [Releases](https://github.com/harshgupta-23/Forge/releases) — no Python or Node.js required:
 - **Windows**: `.msi` installer
-- **Linux**: `.AppImage` (portable executable) or `.deb` package (Ubuntu/Debian)
+- **Linux**: `.AppImage` or `.deb` package
 
 ---
 
-### Running from Source / Containers
+### Running from Source / Docker
 
 #### Prerequisites
 - Python 3.11+
 - Node.js 18+
 - Rust & Cargo (for native desktop builds)
 
-#### 1. Run with Docker (Recommended)
-
+#### 1. Local Desktop Setup
 ```bash
-git clone https://github.com/harshgupta-23/Forge.git
-cd Forge
-docker compose up -d
-```
-
-Open your browser at `http://localhost:8765` or connect your desktop client.
-
-#### 2. Local Desktop Installation
-
-```bash
-# Clone the repository
 git clone https://github.com/harshgupta-23/Forge.git
 cd Forge
 
@@ -89,17 +76,25 @@ windows\setup.bat
 windows\start.bat
 ```
 
+#### 2. Run Backend with Docker
+```bash
+docker compose up -d
+```
+
+#### 3. Run Tests
+```bash
+npm test
+```
+
 ---
 
-## 🏛️ Architecture & Technical Specs
+## 🏛️ Architecture
 
-Forge decouples client presentation, workflow orchestration, and sandbox isolation:
+- **Desktop Client (`src/`, `src-tauri/`):** Tauri v2 shell + Vanilla JS unified console and pan/zoom SVG tree canvas.
+- **Backend Gateway (`python_backend/server/`):** FastAPI WebSocket streaming server with Pydantic inbound event validation.
+- **Agent & Storage (`python_backend/engine/`, `storage/`, `rag/`, `tools/`):** 3-node LangGraph `StateGraph` (`agent ⇄ tools / recovery`), local SQLite checkpointer (`AsyncSqliteSaver`), local RRF vector store, and 5-layer security guardrails.
 
-- **Desktop Client:** Lightweight native desktop shell powered by Tauri (Rust) and an infinite SVG canvas.
-- **Streaming Gateway:** High-performance async FastAPI backend with bi-directional WebSocket and SSE endpoints.
-- **Execution & Storage:** Multi-node LangGraph state graph with swappable SQLite and PostgreSQL persistence.
-
-> 📖 **Deep Technical Specifications**: For state machine transition rules, storage engine details, security models, and benchmark evaluation matrices, see the dedicated [**Architecture Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md).
+> 📖 For full architecture diagrams, state flow, and security details, see [**`docs/ARCHITECTURE.md`**](docs/ARCHITECTURE.md).
 
 ---
 

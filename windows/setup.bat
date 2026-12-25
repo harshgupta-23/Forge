@@ -54,27 +54,16 @@ if "%USE_UV%"=="1" (
     if errorlevel 1 ( echo ERROR: pip install failed. & pause & exit /b 1 )
 )
 
-:: Playwright — installed to the same path app.py redirects to at
-:: runtime (~/.forge/playwright-browsers), so dev and the eventual
-:: packaged app share one browser cache instead of two separate downloads.
-echo.
-echo [3/5] Installing Playwright browsers...
-set "PLAYWRIGHT_BROWSERS_PATH=%USERPROFILE%\.forge\playwright-browsers"
-.venv\Scripts\playwright install chromium
-if errorlevel 1 ( echo ERROR: Playwright install failed. & pause & exit /b 1 )
-if not exist "%PLAYWRIGHT_BROWSERS_PATH%" mkdir "%PLAYWRIGHT_BROWSERS_PATH%"
-type nul > "%PLAYWRIGHT_BROWSERS_PATH%\.chromium_installed"
-
 :: Node
 echo.
-echo [4/5] Installing Node dependencies...
+echo [3/4] Installing Node dependencies...
 cd /d "%~dp0.."
 call npm install
 if errorlevel 1 ( echo ERROR: npm install failed. Install Node.js 18+ and try again. & pause & exit /b 1 )
 
 echo.
 echo ========================================
-echo  [5/5] First compile starting (5-15 mins)...
+echo  [4/4] First compile starting (5-15 mins)...
 echo  After the app opens, you can close it.
 echo  Future launches use start.bat instead.
 echo.
@@ -90,8 +79,7 @@ echo ========================================
 echo  Setup complete!
 echo  1. Run windows\start.bat to launch the app from now on.
 echo  2. Open Settings and enter your API key.
-echo  3. Checkpointing: Defaults to local SQLite (%USERPROFILE%\.forge\forge_checkpoints.db).
-echo     To use PostgreSQL, run 'docker compose up -d' and set Database URL in Settings.
+echo  3. Checkpointing uses local SQLite (%USERPROFILE%\.forge\forge_checkpoints.db).
 echo ========================================
 pause
 

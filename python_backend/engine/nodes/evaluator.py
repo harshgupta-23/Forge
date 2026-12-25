@@ -196,11 +196,8 @@ async def recovery_node(state: AgentState, config: RunnableConfig = None) -> dic
             )
         )
 
-    recovery_count = (state.get("recovery_count") or 0) + 1
-
     return {
         "messages": recovery_messages,
         "warned_signatures": existing_warned,
-        "recovery_count": recovery_count,
         "iteration": state.get("iteration", 0) + 1
     }

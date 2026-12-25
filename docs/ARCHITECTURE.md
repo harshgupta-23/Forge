@@ -1,267 +1,110 @@
-# Forge — System Architecture & Engineering Specifications
-
-> **Audience**: Systems engineers, contributors, and security auditors seeking an in-depth technical analysis of Forge's execution engine, state machines, storage adapters, and guardrail models.
+# Forge — System Architecture
 
 ---
 
 ## 1. High-Level Architecture
 
-Forge is engineered with a decoupled, local-first topology separating the native presentation shell, the async streaming server, and the stateful agent orchestration runtime:
-
 ```
-┌────────────────────────────────────────────────────────────────────────┐
-│                          Tauri v2 Desktop Shell                        │
-│  ┌─────────────────────────────┐   ┌────────────────────────────────┐  │
-│  │ Rust Core (src-tauri)       │   │ Primary Chat Window (src/)     │  │
-│  │ - Embedded sidecar manager  │   │ - Vanilla ES6+ Canvas & UI     │  │
-│  │ - Thin-client cloud mode    │   │ - role=main WebSocket channel  │  │
-│  │ - Native drag-drop bridge   │   │ - Multi-window manager         │  │
-│  └─────────────────────────────┘   └──────────────▲─────────────────┘  │
-│                                                   │                    │
-│                                    ┌──────────────┴─────────────────┐  │
-│                                    │ Detached Tree Canvas           │  │
-│                                    │ - Standalone WebviewWindow     │  │
-│                                    │ - role=secondary socket        │  │
-│                                    └──────────────▲─────────────────┘  │
-└───────────────────────────────────────────────────┼────────────────────┘
-                                                    │ ws://localhost:8765/ws
-                                                    │ (?role=main vs ?role=secondary)
-┌───────────────────────────────────────────────────▼────────────────────┐
-│                    FastAPI Gateway (python_backend/server)             │
-│  ┌──────────────────────────────────────────────────────────────────┐  │
-│  │ FastAPI Gateway (main.py, routes/ws.py, rest.py)                 │  │
-│  │ - ConnectionManager: Role-based delayed shutdown protection      │  │
-│  │ - Pydantic Discriminated Union Event Validation                  │  │
-│  │ - Dynamic CORS & 5h/24h Sliding Window Token Telemetry           │  │
-│  │ - REST Endpoints, OpenAPI Docs (/docs), & SSE Stream Endpoint    │  │
-│  └───────────────────────────────▲──────────────────────────────────┘  │
-│                                  │                                      │
-│  ┌───────────────────────────────▼──────────────────────────────────┐  │
-│  │ LangGraph Multi-Node Engine (python_backend/engine)              │  │
-│  │ - StateGraph: topic_gate -> planner -> agent -> evaluator -> tools│ │
-│  │ - Strict Gemma turn alternation & ToolMessage merge              │  │
-│  │ - Non-destructive JIT Dynamic Context Pruner (tombstoning)       │  │
-│  │ - Hierarchical Subtree Summarizer (SHA-256 block cache)          │  │
-│  │ - Model-aware BPE Tokenizer & Savings Telemetry                  │  │
-│  └───────────▲───────────────────▲───────────────────▲──────────────┘  │
-│              │                   │                   │                  │
-│  ┌───────────▼───────────┐ ┌─────▼───────────┐ ┌─────▼────────┐         │
-│  │ Dual Checkpoint Store │ │ pgvector & RAG  │ │ Observ.      │         │
-│  │ - AsyncPostgresSaver  │ │ - VectorStore   │ │ - Tracer     │         │
-│  │ - AsyncSqliteSaver    │ │ - Embeddings    │ │ - Smith      │         │
-│  │ - Unified db_execute  │ │ - Two-Tier Rerank││ - Ragas CI   │         │
-│  └───────────────────────┘ └─────────────────┘ └──────────────┘         │
-│                              ▲                                          │
-│  ┌───────────────────────────┴──────────────────────────────────────┐  │
-│  │ Extensible Tooling Engine (python_backend/tools/)                │  │
-│  │ - Zero-config auto-discovery from tools/ & ~/.forge              │  │
-│  │ - 5-stage defense-in-depth security guardrail engine             │  │
-│  │ - Browser automation, sandboxed Python, workspace filesystem     │  │
-│  └──────────────────────────────────────────────────────────────────┘  │
-└────────────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────┐
+│                     Tauri v2 Desktop Shell                     │
+│  ┌──────────────────────────┐  ┌────────────────────────────┐  │
+│  │ Rust Core (src-tauri/)   │  │ Frontend UI (src/)         │  │
+│  │ - Embedded Python sidecar│  │ - Unified prompt console   │  │
+│  │ - Native file drag-drop  │  │ - Pan/zoom SVG tree canvas │  │
+│  └──────────────────────────┘  └─────────────▲──────────────┘  │
+└──────────────────────────────────────────────┼─────────────────┘
+                                               │ ws://localhost:8765/ws
+                                               │ + POST /api/upload, GET /health
+┌──────────────────────────────────────────────▼─────────────────┐
+│                 FastAPI Server (python_backend/server)         │
+│  - Pydantic discriminated union validation on inbound events   │
+│  - Token-by-token streaming & 5s graceful shutdown guard       │
+└──────────────────────────────▲─────────────────────────────────┘
+                               │
+┌──────────────────────────────▼─────────────────────────────────┐
+│             LangGraph Engine (python_backend/engine)           │
+│  - StateGraph: agent -> should_continue -> (tools|recovery|END)│
+│  - Gemma-safe strict role alternation (build_model_contents)   │
+│  - JIT DynamicContextPruner (tombstoning + truncation)         │
+└───────────▲──────────────────────▲───────────────────▲─────────┘
+            │                      │                   │
+┌───────────▼──────────┐ ┌─────────▼────────┐ ┌────────▼─────────┐
+│ SQLite Persistence   │ │ Local Hybrid RAG │ │ Sandboxed Tools  │
+│ - AsyncSqliteSaver   │ │ - Chunking       │ │ - Path jail      │
+│ - Metadata & labels  │ │ - Embeddings     │ │ - AST check      │
+│ - Subtree undo       │ │ - SQLite + RRF   │ │ - Env scrub+bwrap│
+└──────────────────────┘ └──────────────────┘ └──────────────────┘
 ```
 
 ---
 
-## 2. Multi-Node State Machine Flow
-
-Conversation turns in Forge do not execute as monolithic API calls. They transition through a compiled LangGraph `StateGraph`:
+## 2. LangGraph State Machine (`engine/graph.py`)
 
 ```
-               [ User Input ]
-                      │
-                      ▼
-              ┌───────────────┐
-              │  topic_gate   │ ──(Topic Shift Detected)──► [ Interactive Branch Prompt ]
-              └───────┬───────┘
-                      │ (Topic Aligned)
-                      ▼
-              ┌───────────────┐
-              │    planner    │ ──► Decomposes goal into structured plan
-              └───────┬───────┘
-                      │
-                      ▼
-       ┌──────────► ┌───┐
-       │            │agent│ ──► Token-by-token streaming & XML tag suppression
-       │            └───┬─┘
-       │                │
-       │                ▼
-       │        ┌───────────────┐
-       │        │   evaluator   │ ──(Task Complete)──► [ END ]
-       │        └───────┬───────┘
-       │                │
-       │       ┌────────┴────────┐
-(Action Needed)│                 │ (Repeated Failure Detected)
-       ┌───────▼───────┐ ┌───────▼───────┐
-       │     tools     │ │   recovery    │ ──► Strike 1: Schema reflection injection
-       └───────┬───────┘ └───────┬───────┘     Strike 2: Hard abort to prevent token drain
-               │                 │
-               └─────────────────┘
+        [ User Message ]
+               │
+               ▼
+       ┌───► agent ◄───────────┐
+       │       │               │
+       │       ▼               │
+       │  should_continue      │
+       │    ├──► END           │
+       │    ├──► tools ────────┤
+       │    └──► recovery ─────┘
+       │       (Strike 1 hint;
+       │        Strike 2 -> END)
 ```
 
-### Execution Lifecycle:
-1. **`topic_gate`**: Evaluates whether the incoming query is related to the active conversational branch. If an unrelated topic shift is detected, execution pauses and an interactive prompt offers the user a choice to fork a clean branch or continue.
-2. **`planner`**: Queries the specialized planning model (`MODEL_PLANNER`) to create structured execution milestones.
-3. **`agent`**: Invokes the primary reasoning model (`MODEL`) with token-by-token streaming via `AsyncOpenAI`. Includes an XML hysteresis buffer to suppress raw `<tool_call>` tags from flushing to the UI before arguments are validated.
-4. **`evaluator`**: Conditional edge inspects agent decisions:
-   - Completes execution (`END`) if final answer is produced.
-   - Routes to `tools` when valid actions are scheduled.
-   - Detects infinite retry loops and routes to `recovery`.
-5. **`tools`**: Dispatches tools asynchronously in a thread pool, scrubbed by outbound DLP filters, and returns outputs enclosed in structured XML delimiters (`<tool_output safe_data_only="true">`).
-6. **`recovery`**: Implements a two-strike self-healing circuit breaker. Strike 1 injects schema-compliant reflection guidance; Strike 2 enforces hard termination.
+1. **`agent` (`engine/nodes/agent.py`)**: Runs `DynamicContextPruner` on history, formats messages with strict Gemma role alternation (`build_model_contents`), streams response tokens through `StreamingThoughtFilter` (suppressing `<thought>` tags), and collects OpenAI-format tool calls.
+2. **`should_continue` (`engine/nodes/evaluator.py`)**:
+   - Stops if cancelled, no tool calls remain, or `iteration >= 15`.
+   - Tracks failing tool signatures `(tool_name, normalized_args)`.
+   - **Strike 1**: Routes to `recovery`, which injects a schema-compliant `ToolMessage` telling the model not to repeat the failed call.
+   - **Strike 2**: Halts immediately to `END`.
+3. **`tools` (`engine/nodes/tools.py`)**: Syncs attached files into the security context, executes tools in a thread pool, masks secrets (`mask_secrets`), and wraps output in `<tool_output name="..." safe_data_only="true">`.
 
 ---
 
-## 3. Storage Architecture & Stateful Checkpointing
+## 3. SQLite Checkpointing & Tree Branching (`storage/`)
 
-Forge provides persistent, zero-loss time-travel across branches and application restarts through a unified database layer:
-
-```
-                    ┌─────────────────────────┐
-                    │    CheckpointManager    │
-                    └────────────┬────────────┘
-                                 │
-                 ┌───────────────┴───────────────┐
-                 │                               │
-                 ▼                               ▼
-       PostgreSQL 16 + pgvector         Local SQLite Fallback
-       (AsyncPostgresSaver)             (AsyncSqliteSaver)
-       - Async connection pool          - Persistent aiosqlite conn
-       - Parameter conversion (%s)      - Standard ? placeholders
-```
-
-### Key Components:
-- **`storage/db.py` (`db_execute`, `db_execute_batch`)**:
-  A unified async database execution helper eliminating SQL duplication across database engines. Standardizes queries using `?` placeholders (automatically converted to `%s` when executing against PostgreSQL), manages transactions, and ensures auto-commit on writes.
-- **`storage/tree_adapter.py`**:
-  Aggregates LangGraph state history at completed conversational turn boundaries (`snapshot.next == ()`). Resolves parent turns, serializes tree topology, stitches tool calls into node cards, and supports `allow_root_active=True` so users can branch from session genesis (`node_root`).
-- **`storage/metadata.py` & `storage/session_manager.py`**:
-  - `forge_checkpoint_metadata`: Stores mutable node labels and pruning flags without altering immutable LangGraph checkpoint hashes.
-  - `forge_turn_summaries`: Caches hierarchical subtree block summaries keyed by SHA-256 block hashes.
-  - `forge_session_summaries`: Maintains lightweight metadata (node count, last preview, timestamps) for fast O(1) sidebar session listing.
+- **`checkpointer.py`**: Manages `AsyncSqliteSaver` at `~/.forge/forge_checkpoints.db` (with `:memory:` fallback and daemon worker threads so shutdown never hangs).
+- **`tree_adapter.py`**: Filters LangGraph snapshots to completed turn boundaries (`snapshot.next == ()`), walks `parent_checkpoint_id` to reconstruct parent-child edges, and honors `allow_root_active=True` so users can branch directly from `node_root`.
+- **`metadata.py` & `session_manager.py`**: Stores mutable node labels (`forge_checkpoint_metadata`) and indexed session summaries (`forge_session_summaries`) via a shared SQLite helper (`storage/db.py`), plus cascading subtree `undo()` and session CRUD.
 
 ---
 
-## 4. Context Compaction & Token Economics
+## 4. Context Compaction (`engine/pruner.py`)
 
-To prevent context bloat and runaway token consumption in long-running tasks, Forge applies deterministic, non-destructive compaction algorithms:
-
-```
-Full History
-┌─────────────────────────────────────────────────────────────┐
-│ Turn 1 (Root Goal) ── Verbatim (100% Invariant)             │
-├─────────────────────────────────────────────────────────────┤
-│ Turn 2..N-3 (Historical Intermediate Blocks)                │
-│   ├── Bulky outputs (>400 tokens) -> Head/Tail Sampling     │
-│   ├── Failed tool retries -> Single-line Tombstones         │
-│   └── Summarized blocks -> SHA-256 Cached Hierarchical Text │
-├─────────────────────────────────────────────────────────────┤
-│ Turn N-2..N (Recent Turns) ── Verbatim (100% Invariant)     │
-└─────────────────────────────────────────────────────────────┘
-```
-
-1. **Dead-End Tool Error Tombstoning**:
-   When a failed command is followed by a successful retry or alternative approach, the raw traceback is replaced with a single-line tombstone:
-   `[Tool retry succeeded: earlier attempt failed (...). Pruned for context efficiency]`
-2. **Bulky Output Truncation**:
-   Outputs exceeding 400 tokens are sampled at head and tail boundaries with reduction markers, preserving semantic anchors while discarding repetitious output.
-3. **Exact BPE Token Counting**:
-   Utilizes `tiktoken` with cached encodings (`cl100k_base`, `o200k_base`) and a deterministic regex fallback to compute per-turn context sizes and cumulative pruned savings.
-4. **Heuristic Dead-End Beam Search**:
-   Evaluates completed turns based on error density and progress. Abandoned or unproductive subtrees are marked `is_pruned = True` and revived only upon explicit user reactivation.
+Runs non-destructively before every LLM call (full checkpoints remain untouched in SQLite):
+- **Invariants**: Turn 1 (root prompt) and the most recent 2 turns are always kept verbatim.
+- **Error Tombstoning**: Historical failed `ToolMessage` tracebacks are replaced with a single-line summary (`[Earlier tool error pruned: ...]`).
+- **Bulky Output Truncation**: Historical tool outputs exceeding 350 estimated tokens are trimmed to head + tail lines.
+- **Low-Relevance Condensation**: Long historical assistant turns with low keyword overlap against the active query are condensed to their first two sentences.
 
 ---
 
-## 5. Defense-in-Depth Security Model
+## 5. Local Hybrid RAG (`rag/`)
 
-Forge implements a 5-stage zero-trust security architecture across local tools and agent actions:
-
-```
-User Prompt / Tool Call
-           │
-           ▼
-[Stage 1: Path Jail & Boundary Enforcement] ──► Confines access to AGENT_WORK_DIR; dynamically authorizes user-attached files
-           │
-           ▼
-[Stage 2: AST Static Code Inspection]       ──► Blocks dangerous modules (ctypes, winreg, pty) and dynamic eval/exec
-           │
-           ▼
-[Stage 3: Subprocess Environment & Jail]    ──► Strips credentials (SAFE_ENV_WHITELIST) & applies Linux bwrap isolation
-           │
-           ▼
-[Stage 4: Indirect Prompt Injection Guard]  ──► Encloses tool output in <tool_output safe_data_only="true"> tags
-           │
-           ▼
-[Stage 5: Outbound DLP Secret Redaction]    ──► Masks API tokens, passwords, and private keys before LLM/UI delivery
-```
-
-- **Cross-Platform Workspace Jail (`is_path_safe`)**: Resolves directory traversal (`..`), symlinks, Windows UNC paths (`\\?\...`), and enforces case-insensitivity on Windows while unconditionally blocking system folders (`~/.ssh`, `~/.aws`, `~/.bashrc`, `/etc`, Windows system directories).
-- **Subprocess Environment Scrubbing (`SAFE_ENV_WHITELIST`)**: Prevents child and grandchild processes from inheriting sensitive runtime secrets (`OPENAI_API_KEY`, `DATABASE_URL`, `AWS_*`).
-- **Linux Bubblewrap (`bwrap`) Sandboxing**: Isolates Python executions with read-only root filesystems (`--ro-bind / /`), temporary memory overlays (`--tmpfs`), and restricted workspace write permissions while preserving outbound network egress.
-- **AST Static Inspection**: Pre-screens script ASTs to reject dangerous modules (`ctypes`, `winreg`, `pty`) and dynamic execution primitives (`eval`, `exec`).
-- **Outbound Data Loss Prevention (DLP)**: High-precision regex rules redact API keys (OpenAI, Anthropic, GitHub), private keys, and database passwords from tool responses and streaming events.
+1. **Ingestion (`rag/ingestion.py`)**: Attached files (up to 50 MB) are recursively split on paragraph/line/sentence boundaries (800 chars, 100 overlap) and embedded via the configured OpenAI-compatible embeddings endpoint (with deterministic SHA-256 hash vector fallback offline).
+2. **Retrieval (`rag/vector_store.py`)**: Pulls bounded SQLite candidates (`session_id` isolated), ranks separately by cosine similarity and keyword term overlap, and fuses the two rank lists via Reciprocal Rank Fusion:
+   $$RRF(d) = \sum_{m \in \{\text{vec},\text{kw}\}} \frac{1}{60 + \text{rank}_m(d)}$$
 
 ---
 
-## 6. Hybrid RAG & Two-Tier Reranking
+## 6. Security Guardrails (`tools/security.py`, `tools/run_local_python_script.py`)
 
-Retrieval in Forge unifies lexical exactness and semantic vector search without introducing heavy machine-learning runtime dependencies:
-
-```
-                      [ User Query ]
-                             │
-              ┌──────────────┴──────────────┐
-              │                             │
-              ▼                             ▼
-     pgvector Cosine Search        PostgreSQL Full-Text Search
-    (or SQLite Cosine Fallback)    (GIN index with 'simple' dictionary)
-              │                             │
-              └──────────────┬──────────────┘
-                             │
-                             ▼
-              Reciprocal Rank Fusion (RRF)
-              RRF(d) = Σ [ 1 / (60 + rank(d)) ]
-                             │
-                             ▼
-                    Two-Tier Reranker
-           Tier 1: Fast LLM JSON Relevance Ranking
-           Tier 2: Pure-Python Lexical Overlap Fallback
-                             │
-                             ▼
-                [ Final Context Excerpts ]
-```
-
-- **Reciprocal Rank Fusion (RRF)**: Merges ranked results from semantic cosine search and full-text keyword search without requiring fragile score normalization:
-  $$RRF(d) = \sum_{m \in M} \frac{1}{60 + \text{rank}_m(d)}$$
-- **Zero-Dependency Two-Tier Reranking**: Replaces multi-gigabyte PyTorch / cross-encoder dependencies with a lightweight, low-latency LLM scoring prompt backed by pure-Python lexical overlap fallback.
+1. **Workspace Path Jail (`is_path_safe`)**: Confines file tools to `AGENT_WORK_DIR`, resolves symlinks and `..` traversal, and unconditionally blocks `.ssh`, `.aws`, `.env`, `config.json`, and OS directories. User-attached files outside the workspace get single-file read authorization.
+2. **AST Static Inspection (`_inspect_code_ast`)**: Rejects `ctypes`, `pty`, `winreg`, and `eval`/`exec`/`compile` before running Python scripts.
+3. **Subprocess Env Scrubbing + Linux `bwrap`**: Strips `KEY`/`SECRET`/`TOKEN`/`PASSWORD`/`DATABASE_URL` env vars; on Linux wraps execution with Bubblewrap (`--ro-bind / /`, writable workspace only, `--tmpfs` over `~/.ssh` and `~/.aws`).
+4. **Prompt Injection Delimiters & Outbound DLP**: Wraps tool results in `<tool_output safe_data_only="true">` and redacts API keys, private keys, and DB passwords via `mask_secrets`.
 
 ---
 
-## 7. Dual Protocol Networking: WebSockets & SSE
+## 7. Test Suites (`npm test`)
 
-Forge serves two distinct operational modalities through its FastAPI gateway:
-
-| Protocol | Endpoint | Primary Use Case | Characteristics |
-|---|---|---|---|
-| **WebSocket** | `ws://localhost:8765/ws?role=main` | Desktop App (Primary) | Full-duplex bidirectional channel. Handles user inputs, cancellations, dynamic branch navigation, inline renaming, and session deletion. Controls server lifetime via delayed shutdown protection. |
-| **WebSocket** | `ws://localhost:8765/ws?role=secondary` | Detached Tree Window | Session-scoped secondary channel for auxiliary canvas windows. Receives broadcast events without affecting server shutdown counters. |
-| **Server-Sent Events (SSE)** | `POST /api/chat/stream` | External REST Clients | Unidirectional HTTP streaming protocol designed for programmatic integrations, CLI tools, and webhooks. |
-
----
-
-## 8. Verification & Continuous Testing Matrix
-
-Forge maintains 10 automated test suites executed via `npm test` (`scripts/run-tests.js`) and verified on GitHub Actions CI:
-
-| Suite | File | Scope |
-|---|---|---|
-| **Phase 1** | `tests/test_phase1.py` | Pydantic event tagged union validation (`rename_session`, `delete_session`), Gemma turn alternation, thought stripping, graph compilation, delayed shutdown guard. |
-| **Phase 2** | `tests/test_phase2.py` | Dual checkpointer persistence (SQLite / PostgreSQL), database reconnection, turn snapshot aggregation, `SessionManager` state transitions, `node_root` resolution. |
-| **Phase 3** | `tests/test_phase3.py` | Recursive chunking, embeddings, pgvector and SQLite hybrid search, RRF fusion, two-tier reranker. |
-| **Phase 4** | `tests/test_phase4.py` | Dynamic context pruning, bulky output truncation, dead-end tool tombstoning, BPE token savings telemetry, hierarchical summarization, dead-end beam search. |
-| **Ragas Evals** | `tests/evals/test_ragas.py` | Continuous evaluation scoring Faithfulness, Answer Relevance, Context Precision, and Context Recall ($\ge 0.70$ quality gate) in live and deterministic offline modes. |
-| **Phase 5** | `tests/test_phase5.py` | LangSmith thread-scoped tracer callbacks, credential precedence, golden dataset schema validation, evaluation report serialization. |
-| **Phase 6** | `tests/test_phase6.py` | Multi-stage Dockerfile security, Docker Compose container coordination, AWS Terraform HCL declarations, dynamic CORS origins, thin-client launch scripts. |
-| **Guardrails** | `tests/test_guardrails.py` | 5-stage defense-in-depth security: path jail, system blocklists, attached file authorization, DLP secret masking, environment scrubbing, AST code inspection, canary tokens. |
-| **Undo** | `tests/test_undo.py` | Single-turn undo returning to root, two-turn rollback, multi-turn side-branch rollback with main branch preservation, continued conversation from parent turn. |
-| **Topic Gate** | `tests/test_topic_gate.py` | Topic shift detection, 50-turn prompt limits, network error fallbacks, unparseable response fallbacks, multimodal list support, code fence parsing, conditional router gates. |
+| File | Coverage |
+|---|---|
+| `tests/test_graph.py` | Inbound Pydantic validation, Gemma alternation, `<thought>` stream filter, 3-node graph, 2-strike loop recovery, context pruner, `/health` & `/api/upload` |
+| `tests/test_storage.py` | SQLite checkpointer, branching from turn & `node_root`, node labels, subtree undo, session CRUD |
+| `tests/test_rag.py` | Recursive chunking, cosine similarity, RRF fusion, SQLite ingestion & session isolation |
+| `tests/test_security.py` | Path jail, blocklist, attached-file scope, env scrubbing, DLP masking, AST inspection |

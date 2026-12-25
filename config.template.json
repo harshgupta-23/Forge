@@ -1,10 +1,7 @@
 {
   "API_KEY": "",
   "MODEL": "gemma-4-26b-a4b-it",
-  "API_BASE": "",
+  "API_BASE": "https://generativelanguage.googleapis.com/v1beta/openai/",
   "AGENT_WORK_DIR": "",
-  "THEME": "dark",
-  "DATABASE_URL": "",
-  "BACKEND_MODE": "local",
-  "BACKEND_URL": "ws://localhost:8765"
+  "THEME": "dark"
 }

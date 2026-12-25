@@ -61,23 +61,15 @@ else
     "$PROJECT_ROOT/python_backend/.venv/bin/pip" install -r requirements.txt
 fi
 
-# Playwright browsers
-echo ""
-echo "[3/5] Installing Playwright browsers..."
-export PLAYWRIGHT_BROWSERS_PATH="$HOME/.forge/playwright-browsers"
-mkdir -p "$PLAYWRIGHT_BROWSERS_PATH"
-"$PROJECT_ROOT/python_backend/.venv/bin/playwright" install chromium
-touch "$PLAYWRIGHT_BROWSERS_PATH/.chromium_installed"
-
 # Node dependencies
 echo ""
-echo "[4/5] Installing Node dependencies..."
+echo "[3/4] Installing Node dependencies..."
 cd "$PROJECT_ROOT"
 npm install
 
 echo ""
 echo "========================================"
-echo " [5/5] First compile starting..."
+echo " [4/4] First compile starting..."
 echo " After the app opens, you can close it."
 echo " Future launches use linux/start.sh instead."
 echo ""
@@ -93,7 +85,6 @@ echo "========================================"
 echo " Setup complete!"
 echo " 1. Run linux/start.sh to launch the app from now on."
 echo " 2. Open Settings and enter your API key."
-echo " 3. Checkpointing: Defaults to local SQLite (~/.forge/forge_checkpoints.db)."
-echo "    To use PostgreSQL, run 'docker compose up -d' and set Database URL in Settings."
+echo " 3. Checkpointing uses local SQLite (~/.forge/forge_checkpoints.db)."
 echo "========================================"
 
