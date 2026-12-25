@@ -20,7 +20,7 @@
 - **Automatic Drift Detection:** Forge detects topic shifts in real time and prompts you to branch cleanly before context degrades.
 
 ### ⚡ Context-Optimized Reasoning Engine
-- **Self-Cleaning Context:** Automatically compacts failed tool attempts and verbose logs into single-line tombstones once tasks succeed, cutting token usage by up to 40%.
+- **Self-Cleaning Context:** Automatically compacts failed tool attempts and verbose logs into single-line tombstones once tasks succeed, cutting token usage.
 - **Hierarchical Summarization:** Progressively compresses long execution histories into compact contextual memory blocks for complex, multi-hour workflows.
 - **Zero-Loss Persistence:** Seamlessly resume sessions across application restarts with zero state corruption.
 
