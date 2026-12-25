@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.messages import HumanMessage
 from pydantic import TypeAdapter
 
 from server.schemas.events import InboundEvent
@@ -64,6 +64,16 @@ class ActiveSession:
         self.attached_files: dict[str, str] = {}
         self.stop_event: threading.Event | None = None
         self.generation_task: asyncio.Task | None = None
+
+    def reset(self, new_thread_id: str) -> None:
+        if self.stop_event:
+            self.stop_event.set()
+        if self.generation_task and not self.generation_task.done():
+            self.generation_task.cancel()
+        self.generation_task = None
+        self.stop_event = None
+        self.attached_files = {}
+        self.thread_id = new_thread_id
 
 
 async def _push_state_and_tree(ws: WebSocket, thread_id: str) -> None:
@@ -219,7 +229,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 if not target_id:
                     await _send(websocket, "error", content="No session_id specified.")
                 else:
-                    session.thread_id = target_id
+                    session.reset(target_id)
                     await _send(websocket, "status", content=f"Resumed session ({target_id}).")
                     await _push_state_and_tree(websocket, target_id)
 
@@ -237,7 +247,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 except Exception:
                     pass
                 if session.thread_id == target_id:
-                    session.thread_id = _new_session_id()
+                    session.reset(_new_session_id())
                     session_manager.set_active_checkpoint(session.thread_id, "node_root")
                     await _push_state_and_tree(websocket, session.thread_id)
                 await _send(websocket, "session_list", sessions=await session_manager.list_sessions())
@@ -265,8 +275,7 @@ async def websocket_endpoint(websocket: WebSocket):
                         await _send(websocket, "status", content=f"File attached: {event.name}")
 
             elif ev == "clear":
-                session.thread_id = _new_session_id()
-                session.attached_files = {}
+                session.reset(_new_session_id())
                 session_manager.set_active_checkpoint(session.thread_id, "node_root")
                 await _send(websocket, "status", content="Started a new session.")
                 await _push_state_and_tree(websocket, session.thread_id)

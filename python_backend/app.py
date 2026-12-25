@@ -10,7 +10,7 @@ from pathlib import Path
 # Resolve python_backend directory for bare package imports
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from server.main import run_server, app
+from server.main import run_server
 
 if __name__ == "__main__":
     run_server()

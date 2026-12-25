@@ -22,8 +22,6 @@ let latestTreeNodes = {};
 let latestActiveNodeId = 'node_root';
 let currentAgentBubble = null;
 let currentAgentText = '';
-let sessionTotalTokens = 0;
-const SESSION_START = new Date();
 
 const ICONS = {
   CHECK:   `<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
@@ -371,6 +369,7 @@ function renderSessionList(sessions) {
       document.querySelectorAll('#session-list-container .tree-node-card').forEach((c) => c.classList.remove('active-session'));
       item.classList.add('active-session');
       localStorage.setItem('forge_active_session_id', s.session_id);
+      if (attachedChipsTray) attachedChipsTray.innerHTML = '';
       sendEvent('load_session', { data: { session_id: s.session_id } });
     });
     item.querySelector('.rename-session-btn').addEventListener('click', (e) => {
@@ -439,7 +438,6 @@ socket.onmessage = (event) => {
     statusBar.textContent = '';
     appendToken(msg.content);
   } else if (msg.type === 'token_count') {
-    sessionTotalTokens = msg.content;
     const b = msg.breakdown;
     if (b) {
       const saved = b.pruned_savings > 0 ? ` <span class="pruned-savings-pill">Saved ~${b.pruned_savings.toLocaleString()} tok</span>` : '';
@@ -505,7 +503,6 @@ $('btn-tree-view').addEventListener('click', () => {
   treeViewPanel.classList.toggle('hidden');
   settingsPanel.classList.add('hidden');
   if (!treeViewPanel.classList.contains('hidden')) {
-    sendEvent('get_config');
     if (Object.keys(latestTreeNodes).length) renderTreeView(latestTreeNodes, 'node_root', latestActiveNodeId);
     panX = 40; panY = 40; zoomScale = 1.0;
     updateTreeTransform();
@@ -516,7 +513,10 @@ $('close-tree-view').addEventListener('click', () => treeViewPanel.classList.add
 
 $('btn-toggle-sidebar')?.addEventListener('click', () => appSidebar?.classList.toggle('collapsed'));
 $('btn-fetch-session').addEventListener('click', () => sendEvent('list_sessions'));
-$('btn-new-session').addEventListener('click', () => sendEvent('clear'));
+$('btn-new-session').addEventListener('click', () => {
+  if (attachedChipsTray) attachedChipsTray.innerHTML = '';
+  sendEvent('clear');
+});
 $('btn-undo').addEventListener('click', () => { if (confirm('Remove active turn and its side branch?')) sendEvent('undo'); });
 $('btn-summarise').addEventListener('click', () => {
   if (confirm('Summarise history to save tokens?')) {
@@ -657,12 +657,3 @@ if (window.__TAURI__) {
     });
   } catch (_) {}
 }
-
-window.addEventListener('beforeunload', () => {
-  if (socket.readyState !== WebSocket.OPEN) return;
-  const lines = Array.from(logsDiv.querySelectorAll('.msg-bubble, .tool-row')).map((el) => el.innerText);
-  sendEvent('save_session', {
-    filename: `session_${SESSION_START.toISOString().replace(/[:.]/g, '-')}.txt`,
-    content: `Session: ${SESSION_START.toLocaleString()} (~${sessionTotalTokens} tok)\n` + lines.join('\n'),
-  });
-});

@@ -37,7 +37,6 @@ async def lifespan(app: FastAPI):
     print("[server] Forge FastAPI backend ready (SQLite checkpointer + local RAG)")
     yield
     await checkpoint_manager.close()
-    await metadata_store.close()
 
 
 def create_app() -> FastAPI:

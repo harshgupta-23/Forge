@@ -6,15 +6,14 @@ import shutil
 import tempfile
 import traceback
 import subprocess
-import pathlib
 from pathlib import Path
 from datetime import datetime
 from langchain_core.tools import tool
 
 try:
-    from tools.security import get_sanitized_environment, is_path_safe
+    from tools.security import get_sanitized_environment
 except ImportError:
-    from security import get_sanitized_environment, is_path_safe
+    from security import get_sanitized_environment
 
 # Audit log setup (all stored under ~/.forge/agent_scripts)
 AUDIT_LOG_DIR = Path(os.environ.get("AGENT_AUDIT_DIR", Path.home() / ".forge" / "agent_scripts"))
@@ -144,7 +143,7 @@ def run_local_python_script(script_code: str) -> str:
     Subprocesses execute with scrubbed environment to protect credentials.
     """
     # 1. Critical keyword firewall
-    forbidden_keywords = ["config.json", "python_backend", "app.py", "agent_engine", "security.py", ".ssh", ".aws"]
+    forbidden_keywords = ["config.json", "python_backend", "app.py", "security.py", ".ssh", ".aws"]
     for keyword in forbidden_keywords:
         if keyword in script_code:
             return f"CRITICAL SECURITY ERROR: Script execution aborted. Code contains reference to protected keyword: '{keyword}'."

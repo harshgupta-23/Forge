@@ -1,4 +1,3 @@
-import traceback
 from pathlib import Path
 from langchain_core.tools import tool
 

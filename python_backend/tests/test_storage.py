@@ -95,7 +95,6 @@ def test_sqlite_checkpoint_branching_root_and_undo(tmp_db_path, monkeypatch):
             await sm.delete_session(tid)
             assert all(s["session_id"] != tid for s in await sm.list_sessions())
         finally:
-            await meta.close()
             await cm.close()
 
     asyncio.run(_run())

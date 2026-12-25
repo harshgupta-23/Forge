@@ -1276,21 +1276,6 @@ input[type="text"]:focus, input[type="password"]:focus, select:focus {
   position: relative;
 }
 
-/* resize handle — bottom-right corner */
-#tree-resize-handle {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  width: 16px;
-  height: 16px;
-  cursor: nwse-resize;
-  z-index: 10;
-  opacity: 0.4;
-  background: linear-gradient(135deg, transparent 50%, #888 50%);
-  border-bottom-right-radius: 10px;
-}
-#tree-resize-handle:hover { opacity: 0.9; }
-
 .panel-header {
   display: flex;
   justify-content: space-between;

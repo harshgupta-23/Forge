@@ -17,7 +17,6 @@ python_backend/**/__pycache__/
 python_backend/**/*.pyc
 python_backend/build/
 python_backend/dist/
-python_backend/chrome_profile/
 python_backend/uploaded_files/
 
 # ── Testing, Coverage & Logs ──────────────────────────────────────────────────
@@ -25,7 +24,6 @@ python_backend/uploaded_files/
 .coverage
 htmlcov/
 *.log
-token_usage.log
 
 # ── Node dependencies & logs ──────────────────────────────────────────────────
 node_modules/
@@ -43,8 +41,7 @@ agent_sessions/
 agent_audit_logs/
 agent_scripts/
 agent_outputs/
-playwright-browsers/
-chrome_profile/
+uploads/
 
 # ── OS / editor ───────────────────────────────────────────────────────────────
 .DS_Store
@@ -54,43 +51,16 @@ desktop.ini
 .idea/
 *.swp
 
-# ── Local Agent Documentation ─────────────────────────────────────────────────
-detailed_project_summary.md
-project_stage.md
-Forge bugs.txt
-Forge code review report.txt
-
-# ── Test Evaluation Reports ──────────────────────────────────────────────────
-python_backend/tests/evals/eval_report.json
-eval_report*.json
-
-# ── Terraform Infrastructure & Secrets ───────────────────────────────────────
-**/.terraform/
-*.tfstate
-*.tfstate.*
-*.tfvars
-*.tfvars.json
-override.tf
-override.tf.json
-*_override.tf
-*_override.tf.json
-crash.log
-crash.*.log
-
 # ── Docker Overrides ─────────────────────────────────────────────────────────
 docker-compose.override.yml
 
-# ── Local SQLite & Vector Databases ──────────────────────────────────────────
+# ── Local SQLite Databases ───────────────────────────────────────────────────
 *.db
 *.db-shm
 *.db-wal
 *.db-journal
 *.sqlite
 *.sqlite3
-
-# ── Playwright Artifacts ─────────────────────────────────────────────────────
-test-results/
-playwright-report/
 
 # ── Python Linting & Type Checking ───────────────────────────────────────────
 .mypy_cache/

@@ -82,6 +82,8 @@ class CheckpointManager:
         try:
             self.saver = await self.exit_stack.enter_async_context(AsyncSqliteSaver.from_conn_string(target))
             await self.saver.setup()
+            await self.saver.conn.execute("PRAGMA journal_mode=WAL;")
+            await self.saver.conn.execute("PRAGMA busy_timeout=5000;")
             self.backend_type = "sqlite"
             print(f"[checkpointer] SQLite checkpointer ready at {target}")
         except Exception as exc:

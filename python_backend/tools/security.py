@@ -12,7 +12,6 @@ Provides:
 import os
 import re
 import sys
-import uuid
 import contextvars
 from pathlib import Path
 from typing import Any, Iterable
@@ -238,11 +237,6 @@ def get_sanitized_environment(
 
     clean_env["PYTHONDONTWRITEBYTECODE"] = "1"
 
-    # Merge user-installed packages path if present
-    pip_install_dir = str(Path.home() / ".forge" / "python-packages")
-    existing_py_path = clean_env.get("PYTHONPATH", "")
-    clean_env["PYTHONPATH"] = pip_install_dir + (os.pathsep + existing_py_path if existing_py_path else "")
-
     if extra_env:
         for k, v in extra_env.items():
             # Never allow sensitive keys to be overridden back in
@@ -277,15 +271,3 @@ def mask_secrets(text: str) -> str:
     for pattern, replacement in _SECRET_PATTERNS:
         sanitized = pattern.sub(replacement, sanitized)
     return sanitized
-
-
-# ── 6. Canary Token Traps ─────────────────────────────────────────────────────
-def generate_canary() -> str:
-    """Generates a unique per-session canary token to detect exfiltration."""
-    return f"canary_{uuid.uuid4().hex[:12]}"
-
-def check_canary_leak(text: str, canary: str) -> bool:
-    """Returns True if the canary token is detected in outbound traffic."""
-    if not canary or not text:
-        return False
-    return canary in text

@@ -83,6 +83,7 @@ docker compose up -d
 
 #### 3. Run Tests
 ```bash
+# Runs all 4 test suites (graph, storage, RAG, security)
 npm test
 ```
 
@@ -92,7 +93,7 @@ npm test
 
 - **Desktop Client (`src/`, `src-tauri/`):** Tauri v2 shell + Vanilla JS unified console and pan/zoom SVG tree canvas.
 - **Backend Gateway (`python_backend/server/`):** FastAPI WebSocket streaming server with Pydantic inbound event validation.
-- **Agent & Storage (`python_backend/engine/`, `storage/`, `rag/`, `tools/`):** 3-node LangGraph `StateGraph` (`agent ⇄ tools / recovery`), local SQLite checkpointer (`AsyncSqliteSaver`), local RRF vector store, and 5-layer security guardrails.
+- **Agent & Storage (`python_backend/engine/`, `storage/`, `rag/`, `tools/`):** 3-node LangGraph `StateGraph` (`agent ⇄ tools / recovery`), local SQLite checkpointer (`AsyncSqliteSaver` with WAL mode), local RRF vector store, and built-in security guardrails.
 
 > 📖 For full architecture diagrams, state flow, and security details, see [**`docs/ARCHITECTURE.md`**](docs/ARCHITECTURE.md).
 

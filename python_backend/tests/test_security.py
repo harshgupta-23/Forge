@@ -1,6 +1,5 @@
 """test_security.py — Workspace path jail, attached-file whitelist, env scrubbing, DLP masking, and AST checks."""
 
-import os
 from pathlib import Path
 
 from tools.security import (

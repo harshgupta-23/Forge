@@ -1,10 +1,8 @@
 """metadata.py — Sidecar SQLite tables for node labels and session summaries."""
 
-import asyncio
 from datetime import datetime, timezone
 from typing import Optional
 
-import aiosqlite
 import storage.checkpointer as checkpointer
 from storage.db import db_execute, db_execute_batch
 
@@ -13,37 +11,7 @@ class MetadataStore:
     """Stores mutable node labels and session summaries alongside immutable LangGraph checkpoints."""
 
     def __init__(self):
-        self._conn: Optional[aiosqlite.Connection] = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
         self.sqlite_path = None
-
-    async def _get_conn(self) -> aiosqlite.Connection:
-        loop = asyncio.get_running_loop()
-        if self._conn is not None and (self._loop is None or self._loop.is_closed() or self._loop != loop):
-            try:
-                self._conn.stop()
-            except Exception:
-                pass
-            self._conn = None
-            self._loop = None
-
-        if self._conn is None:
-            path = self.sqlite_path or checkpointer.SQLITE_DB_PATH
-            self._conn = await aiosqlite.connect(str(path))
-            self._loop = loop
-        return self._conn
-
-    async def close(self) -> None:
-        if self._conn is not None:
-            try:
-                if self._loop and not self._loop.is_closed():
-                    await self._conn.close()
-                else:
-                    self._conn.stop()
-            except Exception:
-                pass
-            self._conn = None
-            self._loop = None
 
     async def setup(self) -> None:
         ddl = [
@@ -62,7 +30,7 @@ class MetadataStore:
                 label TEXT
             );""",
         ]
-        await db_execute_batch(ddl, sqlite_conn=await self._get_conn())
+        await db_execute_batch(ddl, db_path=self.sqlite_path)
 
     async def set_label(self, thread_id: str, checkpoint_id: str, label: Optional[str]) -> None:
         now = datetime.now(timezone.utc).isoformat()
@@ -71,18 +39,18 @@ class MetadataStore:
                VALUES (?, ?, ?, ?)
                ON CONFLICT (checkpoint_id) DO UPDATE SET label = EXCLUDED.label;""",
             (thread_id, checkpoint_id, label, now),
-            sqlite_conn=await self._get_conn(),
+            db_path=self.sqlite_path,
         )
 
     async def get_labels(self, thread_id: str) -> dict[str, str]:
         path = self.sqlite_path or checkpointer.SQLITE_DB_PATH
-        if not path.exists() and self._conn is None:
+        if not path.exists():
             return {}
         rows = await db_execute(
             "SELECT checkpoint_id, label FROM forge_checkpoint_metadata WHERE thread_id = ?;",
             (thread_id,),
             fetch=True,
-            sqlite_conn=await self._get_conn(),
+            db_path=self.sqlite_path,
         )
         return {r[0]: r[1] for r in rows if r[1]}
 

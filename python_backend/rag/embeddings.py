@@ -5,7 +5,7 @@ embeddings.py — Dynamic embedding generator with model probing and pure-Python
 import os
 import math
 import hashlib
-from typing import Optional, Any
+from typing import Optional
 
 
 def cosine_similarity(v1: list[float], v2: list[float]) -> float:

@@ -89,19 +89,6 @@ def get_failing_tool_signatures(messages: list) -> list[str]:
     return repeated_sigs
 
 
-def is_stuck_in_repetition_loop(messages: list) -> tuple[bool, str]:
-    """
-    Detects if the latest AIMessage is repeating an identical tool call (same tool name and
-    identical arguments) that already failed with an error in a preceding turn.
-    Returns: (is_loop: bool, reason: str)
-    """
-    sigs = get_failing_tool_signatures(messages)
-    if sigs:
-        tool_name = sigs[0].split(":", 1)[0]
-        return True, f"Repetitive loop detected: Tool '{tool_name}' re-invoked with identical failing arguments."
-    return False, ""
-
-
 def should_continue(state: AgentState, config: RunnableConfig = None) -> Literal["tools", "recovery", "__end__"]:
     """
     Evaluates whether the agent graph should proceed to tool execution,
@@ -118,38 +105,23 @@ def should_continue(state: AgentState, config: RunnableConfig = None) -> Literal
         return END
 
     last_msg = messages[-1]
-    iteration = state.get("iteration", 0)
-
-    # Hard turn budget ceiling
-    if iteration >= MAX_ITERATIONS:
+    if state.get("iteration", 0) >= MAX_ITERATIONS:
         return END
 
-    # If the model requested tools, verify repetition loop status
     if isinstance(last_msg, AIMessage) and last_msg.tool_calls:
-        is_loop, reason = is_stuck_in_repetition_loop(messages)
-        if is_loop:
-            sigs = get_failing_tool_signatures(messages)
+        sigs = get_failing_tool_signatures(messages)
+        if sigs:
+            tool_name = sigs[0].split(":", 1)[0]
             warned = state.get("warned_signatures") or []
-
-            # Strike 2: If any offending call was already warned, halt execution to prevent token burn
-            if any(s in warned for s in sigs):
-                queue = cfg.get("queue")
-                if queue:
-                    try:
-                        queue.put_nowait(("status", f"[Alert] {reason} Repeated after warning. Halting."))
-                    except Exception:
-                        pass
-                return END
-
-            # Strike 1: Route to recovery node for self-correcting reflection
             queue = cfg.get("queue")
+            repeated = any(s in warned for s in sigs)
             if queue:
+                msg = f"Repetitive loop detected: '{tool_name}' repeated with identical failing arguments."
                 try:
-                    queue.put_nowait(("status", f"[Alert] {reason} Injected recovery guidance."))
+                    queue.put_nowait(("status", f"[Alert] {msg} {'Halting.' if repeated else 'Injected recovery guidance.'}"))
                 except Exception:
                     pass
-            return "recovery"
-
+            return END if repeated else "recovery"
         return "tools"
 
     return END

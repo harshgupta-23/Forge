@@ -2,7 +2,6 @@
 ingestion.py — Document parsing, recursive chunking, and embedding ingestion pipeline.
 """
 
-import os
 import uuid
 import pathlib
 from typing import Optional, Callable, Any

@@ -33,10 +33,6 @@ Rules:
 - State what was produced and where it was saved when done.
 """
 
-_WORK_DIR = os.environ.get("AGENT_WORK_DIR", "")
-if _WORK_DIR:
-    SYSTEM_PROMPT += f"\n\nDEFAULT OUTPUT DIRECTORY: {_WORK_DIR}\nSave all output files here unless told otherwise."
-
 
 def _resolve_config() -> tuple[str, str, str]:
     try:
@@ -102,7 +98,16 @@ def build_model_contents(messages: list[BaseMessage], attached_files: dict[str, 
         lines.extend(f"  {name} → {path}" for name, path in attached_files.items())
         file_note = "\n".join(lines) + "\n\n"
 
-    raw: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    sys_prompt = SYSTEM_PROMPT
+    try:
+        from server.dependencies import get_active_config
+        work_dir = (get_active_config().get("AGENT_WORK_DIR") or os.environ.get("AGENT_WORK_DIR", "")).strip()
+    except Exception:
+        work_dir = os.environ.get("AGENT_WORK_DIR", "").strip()
+    if work_dir:
+        sys_prompt += f"\n\nDEFAULT OUTPUT DIRECTORY: {work_dir}\nSave all output files here unless told otherwise."
+
+    raw: list[dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
     first_user = True
     for msg in messages:
         if isinstance(msg, HumanMessage):
